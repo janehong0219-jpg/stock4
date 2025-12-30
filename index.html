@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockLens - 我的投資組合</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
+        .glass-card { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .tab-active { color: #3b82f6; border-bottom: 2px solid #3b82f6; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+    </style>
+</head>
+<body class="max-w-md mx-auto min-h-screen relative shadow-2xl">
+
+<div id="app" class="pb-24">
+    <header class="p-6 flex justify-between items-center sticky top-0 bg-[#0f172a] z-10">
+        <div>
+            <h1 class="text-2xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">StockLens</h1>
+            <p class="text-slate-400 text-xs">投資組合實時追蹤</p>
+        </div>
+        <button @click="showAddModal = true" class="bg-blue-600 hover:bg-blue-500 w-10 h-10 rounded-full flex items-center justify-center transition">
+            <i class="fa-solid fa-plus"></i>
+        </button>
+    </header>
+
+    <div class="px-6 mb-8">
+        <div class="glass-card rounded-3xl p-6 shadow-xl">
+            <span class="text-slate-400 text-sm">總預估資產 (TWD)</span>
+            <div class="text-3xl font-bold mt-1">
+                $ {{ formatNumber(totalBalance) }}
+            </div>
+            <div class="flex items-center mt-4 text-emerald-400 text-sm">
+                <i class="fa-solid fa-caret-up mr-1"></i>
+                <span>今日獲利 +2.45%</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="flex px-6 mb-4 border-b border-slate-800">
+        <button @click="currentTab = 'US'" :class="['flex-1 py-2 text-sm font-semibold transition', currentTab === 'US' ? 'tab-active' : 'text-slate-500']">美股</button>
+        <button @click="currentTab = 'TW'" :class="['flex-1 py-2 text-sm font-semibold transition', currentTab === 'TW' ? 'tab-active' : 'text-slate-500']">台股</button>
+    </div>
+
+    <div class="px-6 space-y-4">
+        <div v-for="(stock, index) in filteredStocks" :key="index" class="glass-card rounded-2xl p-4 flex justify-between items-center animate-fade-in">
+            <div class="flex items-center">
+                <div :class="['w-10 h-10 rounded-xl flex items-center justify-center mr-4 font-bold text-xs', stock.market === 'US' ? 'bg-blue-900 text-blue-300' : 'bg-red-900 text-red-300']">
+                    {{ stock.market }}
+                </div>
+                <div>
+                    <div class="font-bold">{{ stock.symbol }}</div>
+                    <div class="text-slate-400 text-xs">{{ stock.shares }} 股 | 成本 {{ stock.cost }}</div>
+                </div>
+            </div>
+            <div class="text-right">
+                <div class="font-semibold text-emerald-400">$ {{ formatNumber(stock.price * stock.shares) }}</div>
+                <button @click="removeStock(index)" class="text-slate-600 hover:text-red-400 text-xs mt-1">刪除</button>
+            </div>
+        </div>
+        
+        <div v-if="filteredStocks.length === 0" class="text-center py-10 text-slate-500 text-sm">
+            目前沒有庫存，點擊右上角新增。
+        </div>
+    </div>
+
+    <div v-if="showAddModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-end">
+        <div class="bg-slate-800 w-full rounded-t-3xl p-8 animate-slide-up">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold">新增庫存</h3>
+                <button @click="showAddModal = false"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="space-y-4">
+                <select v-model="newStock.market" class="w-full bg-slate-700 rounded-xl p-4 outline-none border border-slate-600 focus:border-blue-500">
+                    <option value="US">美國股市 (US)</option>
+                    <option value="TW">台灣股市 (TW)</option>
+                </select>
+                <input v-model="newStock.symbol" placeholder="股票代碼 (如: AAPL 或 2330)" class="w-full bg-slate-700 rounded-xl p-4 outline-none border border-slate-600 focus:border-blue-500">
+                <div class="flex gap-4">
+                    <input v-model.number="newStock.shares" type="number" placeholder="股數" class="flex-1 bg-slate-700 rounded-xl p-4 outline-none border border-slate-600 focus:border-blue-500">
+                    <input v-model.number="newStock.cost" type="number" placeholder="成本價" class="flex-1 bg-slate-700 rounded-xl p-4 outline-none border border-slate-600 focus:border-blue-500">
+                </div>
+                <button @click="addStock" class="w-full bg-blue-600 hover:bg-blue-500 py-4 rounded-xl font-bold transition mt-4">確認加入</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted } = Vue;
+
+    createApp({
+        setup() {
+            const currentTab = ref('US');
+            const showAddModal = ref(false);
+            const stocks = ref([
+                { market: 'US', symbol: 'NVDA', shares: 10, cost: 450, price: 880 },
+                { market: 'TW', symbol: '2330', shares: 1000, cost: 600, price: 780 }
+            ]);
+
+            const newStock = ref({ market: 'US', symbol: '', shares: null, cost: null });
+
+            const filteredStocks = computed(() => {
+                return stocks.value.filter(s => s.market === currentTab.value);
+            });
+
+            const totalBalance = computed(() => {
+                return stocks.value.reduce((acc, stock) => acc + (stock.shares * stock.price), 0);
+            });
+
+            const addStock = () => {
+                if(!newStock.value.symbol || !newStock.value.shares) return;
+                // 模擬當前市價為成本價 (實際開發需對接 API)
+                stocks.value.push({ ...newStock.value, price: newStock.value.cost });
+                localStorage.setItem('stocks', JSON.stringify(stocks.value));
+                newStock.value = { market: 'US', symbol: '', shares: null, cost: null };
+                showAddModal.value = false;
+            };
+
+            const removeStock = (index) => {
+                stocks.value.splice(index, 1);
+                localStorage.setItem('stocks', JSON.stringify(stocks.value));
+            };
+
+            const formatNumber = (num) => {
+                return new Intl.NumberFormat().format(num);
+            };
+
+            onMounted(() => {
+                const saved = localStorage.getItem('stocks');
+                if(saved) stocks.value = JSON.parse(saved);
+            });
+
+            return { currentTab, stocks, filteredStocks, totalBalance, showAddModal, newStock, addStock, removeStock, formatNumber };
+        }
+    }).mount('#app');
+</script>
+
+<style>
+    @keyframes slide-up {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+    }
+    .animate-slide-up { animation: slide-up 0.3s ease-out; }
+    .animate-fade-in { animation: fadeIn 0.5s ease-in; }
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+</style>
+</body>
+</html>
